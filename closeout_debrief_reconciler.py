@@ -78,6 +78,7 @@ DEBRIEF_PATHS = {
     # team's AA Disinsection. Each team now files its own closeout, so DFW_Ultra is
     # the Cabin slice (Service != AA Disinsection, see DEBRIEF_ROW_FILTER).
     "DFW_Ultra": os.environ.get("ULTRA_DEBRIEF", "/mnt/user-data/uploads/Ultra_Debriefs.xlsx"),
+    "DFW_AADisinsection": os.environ.get("ULTRA_DEBRIEF", "/mnt/user-data/uploads/Ultra_Debriefs.xlsx"),
 }
 
 # SharePoint file paths (used when DEBRIEF_SOURCE == "graph"), relative to the
@@ -95,6 +96,7 @@ DEBRIEF_SP_PATHS = {
     "Frontier": "Power Flows/Debriefs/Frontier Debriefs.xlsx",
     "Widebody": "Power Flows/Debriefs/Widebody Debriefs.xlsx",
     "DFW_Ultra": "Power Flows/Debriefs/Ultra Debriefs.xlsx",
+    "DFW_AADisinsection": "Power Flows/Debriefs/Ultra Debriefs.xlsx",
 }
 
 # Microsoft Graph / Entra credentials. Same Foxtrot Report Automation app used by
@@ -115,7 +117,8 @@ DEBRIEF_SHEETS = {"GoJet": "Input", "PSA": "Debriefs", "Envoy": "Envoy General",
                   "Mesa": "Debriefs", "Ultra": "Input", "Breeze": "Input",
                   "JSX": "Sheet1",
                   "DFW_Envoy": "DFW", "DFW_Regional": "DFW", "Frontier": "Sheet2",
-                  "Widebody": "Sheet1", "DFW_Ultra": "Input"}
+                  "Widebody": "Sheet1", "DFW_Ultra": "Input",
+                  "DFW_AADisinsection": "Input"}
 
 # Per-fleet column layout of each debrief sheet, by 0-based column index — or
 # by HEADER NAME (a str), resolved against the sheet's header row each run.
@@ -155,9 +158,10 @@ DEBRIEF_LAYOUT = {
     "Frontier":     {"date": 0, "location": 2,    "tail": 3},
     # Widebody Sheet1: Date/Name/Tail Number/Location/Customer/Widebody/...
     "Widebody":     {"date": 0, "location": 3,    "tail": 2},
-    # DFW_Ultra: same "Input" sheet/columns as Ultra (Date/Tail/Name/Location),
-    # narrowed to the Cabin team's services by the DEBRIEF_ROW_FILTER below.
-    "DFW_Ultra":    {"date": 0, "location": 3,    "tail": 1},
+    # DFW_Ultra / DFW_AADisinsection: same "Input" sheet/columns as Ultra
+    # (Date/Tail/Name/Location), split by the Service value in DEBRIEF_ROW_FILTER.
+    "DFW_Ultra":           {"date": 0, "location": 3, "tail": 1},
+    "DFW_AADisinsection":  {"date": 0, "location": 3, "tail": 1},
 }
 
 # Some debrief fleets share a sheet and are told apart by a COLUMN VALUE, not by
@@ -179,6 +183,7 @@ DEBRIEF_ROW_FILTER = {
     # (DFW_AADisinsection, added with the widebody reconciliation). Keeping each to
     # its own slice stops a team's rows reading as "missing" on the other's form.
     "DFW_Ultra":    ("Service", lambda v: str(v or "").strip().lower() != "aa disinsection"),
+    "DFW_AADisinsection": ("Service", lambda v: str(v or "").strip().lower() == "aa disinsection"),
 }
 
 # Some fleets read a DIFFERENT debrief sheet at particular locations. Maps
@@ -193,13 +198,16 @@ FLEET_LOCATION_OVERRIDE = {
     # debrief minus the Widebody team's AA Disinsection rows. Program label stays
     # "Ultra"; only the debrief slice changes.
     ("Ultra",    "DFW"): "DFW_Ultra",
+    # DFW AA Disinsection (Widebody form) reconciles against only the AA
+    # Disinsection rows of that same Ultra debrief.
+    ("AA Disinsection", "DFW"): "DFW_AADisinsection",
 }
 
 # Fleets reconciled at tail level only (services ignored) regardless of the
 # global TAIL_LEVEL_ONLY flag. Ultra used to be here (it now compares its
 # value-service, see DEBRIEF_VALUE_SERVICE). Widebody is a single-service
 # fleet — every row IS a widebody turn — so presence is the whole compare.
-TAIL_LEVEL_FLEETS = {"Widebody"}
+TAIL_LEVEL_FLEETS = {"Widebody", "AA Disinsection"}
 
 # Fleets whose debrief service columns hold numeric 1/0 (or booleans) rather than
 # "Yes"/"No" strings. Breeze ("Breeze RON"/"Breeze Ultra") and JSX (RON/Interior
@@ -578,6 +586,13 @@ NAMED_KEY_FLEET_FIELDS = [
     ("Widebody", "widebody", ("Tail Number", "Tail", "Dropdown"),
      ("Service(s) Performed", "Service Performed", "Services", "Service(s)"),
      _canon_closeout_service),
+    # DFW AA Disinsection (Widebody form, Sam 2026-12-11): the Widebody team's
+    # slice of the shared Ultra debrief. Tail-level (one service), so the compare
+    # just confirms each AA Disinsection tail was closed out. Reconciled against
+    # DFW_AADisinsection (Service == AA Disinsection) via FLEET_LOCATION_OVERRIDE.
+    ("AA Disinsection", "aadisinsection", ("Tail Number", "Tail", "Dropdown"),
+     ("Service(s)", "Service(s) Performed", "Service Performed", "Services"),
+     _canon_ultra_service),
     # DFW Regional carriers (Skywest/PSA/…) — same multi-code service string as
     # Envoy (RRON etc.); reconciled against the Regional rows of the Envoy DFW
     # sheet (DEBRIEF_ROW_FILTER["DFW_Regional"]).
