@@ -73,6 +73,11 @@ DEBRIEF_PATHS = {
     "Frontier": os.environ.get("FRONTIER_DEBRIEF", "/mnt/user-data/uploads/Frontier_Debriefs.xlsx"),
     # DFW widebody turns (Sam, 2026-09-28) — own workbook, one row per turn.
     "Widebody": os.environ.get("WIDEBODY_DEBRIEF", "/mnt/user-data/uploads/Widebody_Debriefs.xlsx"),
+    # DFW Ultra, split Cabin/Widebody (Sam, 2026-12-11): the Ultra "Input" sheet's
+    # DFW rows mix the Cabin team's Mainline RON / Ultra Cleaning with the Widebody
+    # team's AA Disinsection. Each team now files its own closeout, so DFW_Ultra is
+    # the Cabin slice (Service != AA Disinsection, see DEBRIEF_ROW_FILTER).
+    "DFW_Ultra": os.environ.get("ULTRA_DEBRIEF", "/mnt/user-data/uploads/Ultra_Debriefs.xlsx"),
 }
 
 # SharePoint file paths (used when DEBRIEF_SOURCE == "graph"), relative to the
@@ -89,6 +94,7 @@ DEBRIEF_SP_PATHS = {
     "DFW_Regional": "Power Flows/Debriefs/Envoy Debriefs.xlsx",
     "Frontier": "Power Flows/Debriefs/Frontier Debriefs.xlsx",
     "Widebody": "Power Flows/Debriefs/Widebody Debriefs.xlsx",
+    "DFW_Ultra": "Power Flows/Debriefs/Ultra Debriefs.xlsx",
 }
 
 # Microsoft Graph / Entra credentials. Same Foxtrot Report Automation app used by
@@ -109,7 +115,7 @@ DEBRIEF_SHEETS = {"GoJet": "Input", "PSA": "Debriefs", "Envoy": "Envoy General",
                   "Mesa": "Debriefs", "Ultra": "Input", "Breeze": "Input",
                   "JSX": "Sheet1",
                   "DFW_Envoy": "DFW", "DFW_Regional": "DFW", "Frontier": "Sheet2",
-                  "Widebody": "Sheet1"}
+                  "Widebody": "Sheet1", "DFW_Ultra": "Input"}
 
 # Per-fleet column layout of each debrief sheet, by 0-based column index — or
 # by HEADER NAME (a str), resolved against the sheet's header row each run.
@@ -149,6 +155,9 @@ DEBRIEF_LAYOUT = {
     "Frontier":     {"date": 0, "location": 2,    "tail": 3},
     # Widebody Sheet1: Date/Name/Tail Number/Location/Customer/Widebody/...
     "Widebody":     {"date": 0, "location": 3,    "tail": 2},
+    # DFW_Ultra: same "Input" sheet/columns as Ultra (Date/Tail/Name/Location),
+    # narrowed to the Cabin team's services by the DEBRIEF_ROW_FILTER below.
+    "DFW_Ultra":    {"date": 0, "location": 3,    "tail": 1},
 }
 
 # Some debrief fleets share a sheet and are told apart by a COLUMN VALUE, not by
@@ -165,6 +174,11 @@ def _is_regional_carrier(v):
 DEBRIEF_ROW_FILTER = {
     "DFW_Envoy":    ("Envoy Aircraft", lambda v: str(v or "").strip().lower().startswith("yes")),
     "DFW_Regional": ("Regional Carrier", _is_regional_carrier),
+    # DFW Ultra is split by the Service value: the Cabin closeout (DFW_Ultra) owns
+    # everything except AA Disinsection; the Widebody closeout owns AA Disinsection
+    # (DFW_AADisinsection, added with the widebody reconciliation). Keeping each to
+    # its own slice stops a team's rows reading as "missing" on the other's form.
+    "DFW_Ultra":    ("Service", lambda v: str(v or "").strip().lower() != "aa disinsection"),
 }
 
 # Some fleets read a DIFFERENT debrief sheet at particular locations. Maps
@@ -175,6 +189,10 @@ DEBRIEF_ROW_FILTER = {
 FLEET_LOCATION_OVERRIDE = {
     ("Envoy",    "DFW"): "DFW_Envoy",
     ("Regional", "DFW"): "DFW_Regional",
+    # DFW Ultra closeout (the Cabin team's AA Cleans) reconciles against the Ultra
+    # debrief minus the Widebody team's AA Disinsection rows. Program label stays
+    # "Ultra"; only the debrief slice changes.
+    ("Ultra",    "DFW"): "DFW_Ultra",
 }
 
 # Fleets reconciled at tail level only (services ignored) regardless of the
@@ -392,13 +410,27 @@ ULTRA_SERVICE_MAP = {
 }
 
 
+# "Security Search" is a per-tail MODIFIER the DFW closeout appends as a second
+# line ("American Mainline RON\nSecurity Search"); the Ultra debrief records it in
+# its own "Security Search" column, NOT in the Service value. It is not a service,
+# so dropping it lets the real service ("Mainline RON"/"Ultra") still match the
+# debrief instead of reading as a mismatch on every DFW night.
+_ULTRA_SERVICE_IGNORE = {"SECURITY SEARCH"}
+
+
 def _canon_ultra_service(raw):
-    """An Ultra service value (closeout 'Ultra' key or debrief 'Service' column)
-    -> a one-element set of the canonical label, or empty set if blank."""
-    s = " ".join(str(raw or "").split())  # trim + collapse internal whitespace
-    if not s:
-        return set()
-    return {ULTRA_SERVICE_MAP.get(s.upper(), s)}
+    """An Ultra service value (closeout 'Ultra'/'Service(s)' key or debrief
+    'Service' column) -> set of canonical labels. The closeout value can be
+    newline-delimited (a service plus the 'Security Search' modifier): each line
+    is canonicalized, the Security Search modifier is dropped, and blanks are
+    ignored. The debrief side is a single clean value and folds the same way."""
+    out = set()
+    for line in str(raw or "").replace("\r", "").split("\n"):
+        s = " ".join(line.split())  # trim + collapse internal whitespace
+        if not s or s.upper() in _ULTRA_SERVICE_IGNORE:
+            continue
+        out.add(ULTRA_SERVICE_MAP.get(s.upper(), s))
+    return out
 
 
 def _canon_frontier_service(raw):
@@ -427,6 +459,7 @@ FRONTIER_SERVICE_MAP = {
 # column holds the A320/A321 Heavy Clean value.
 DEBRIEF_VALUE_SERVICE = {
     "Ultra": ("Service", _canon_ultra_service),
+    "DFW_Ultra": ("Service", _canon_ultra_service),
     "Frontier": ("Aircraft Type and Service", _canon_frontier_service),
 }
 

@@ -82,6 +82,20 @@ The monitor's closeout sweep is what surfaces that, a morning later.
   Breeze put the tail at column 1. `DEBRIEF_ROW_FILTER` splits DFW_Envoy from
   DFW_Regional by a column VALUE on a shared sheet. Read the comment block
   above `DEBRIEF_LAYOUT` before touching any of it.
+- **DFW's closeout is two forms now (Cabin + Widebody, Sam 2026-12-11).** The
+  Cabin form (the original, JotForm `261755203398967`) carries envoy/regional/
+  frontier/ultra; the Widebody form (`263424940300953`) carries the widebody
+  turns, AA Disinsection, and occasional JSX (which reconciles at DAL, not DFW).
+  The Ultra debrief's DFW rows are shared: Cabin does Mainline RON / Ultra
+  Cleaning, Widebody does AA Disinsection. `DEBRIEF_ROW_FILTER["DFW_Ultra"]`
+  keeps the Cabin slice (Service != AA Disinsection); the Widebody slice is
+  `DFW_AADisinsection`. Same shared-sheet-split pattern as DFW_Envoy/Regional.
+  The forms move off Power Automate onto direct webhooks caught by the platform
+  (the Widebody form first) — keep the named-key payload contract they produce.
+- **"Security Search" is a modifier, not an Ultra service.** The DFW closeout
+  appends it as a second line ("American Mainline RON\nSecurity Search"); the
+  Ultra debrief tracks it in its own column. `_canon_ultra_service` drops it so
+  the real service still matches — don't fold it back into the service value.
 - **A service is "performed" per fleet, not globally.** Most fleets want a
   literal `Yes` string; `NUMERIC_SERVICE_FLEETS` (Breeze, JSX) use 1/0. The
   strict Yes-reading is kept for everyone else on purpose, so a stray number in
